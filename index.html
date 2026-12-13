@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="no">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fjellfart – Skianlegg</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#091a28;color:#eef7ff;font-family:system-ui,Arial,sans-serif}
+main{max-width:1120px;margin:auto;padding:15px}h1{margin:0;font-size:clamp(25px,4vw,38px)}p{color:#b8cedd;margin:3px 0 12px}
+.toolbar,.stats{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+button{background:#17364b;border:1px solid #54758a;color:white;border-radius:9px;padding:9px 13px;font-weight:700;cursor:pointer}
+button.active{background:#087eae;border-color:#a5e7ff}
+.stat{background:#142d40;border:1px solid #2e5066;border-radius:9px;padding:7px 12px;min-width:105px}.stat small{display:block;color:#a9c2d3;font-size:11px;text-transform:uppercase}.stat strong{font-size:19px}
+canvas{width:100%;height:auto;aspect-ratio:16/9;display:block;border:2px solid #496b80;border-radius:14px;background:#b9e6f7}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:7px;margin-top:11px}.key{background:#142d40;border-radius:8px;padding:8px;font-size:13px;color:#d3e4ef}kbd{background:#eff8ff;color:#102638;border-radius:4px;padding:2px 6px;font-weight:800}
+.note{font-size:12px;color:#a6bfce;margin-top:10px}label{display:flex;align-items:center;gap:5px;background:#142d40;padding:6px 8px;border-radius:8px;font-size:13px}select{background:#24465b;color:white;border:1px solid #54758a;border-radius:6px;padding:5px}
+</style></head><body><main>
+<h1>🏔️ Fjellfart – Skianlegg</h1><p>Kjør fra toppen helt ned til dalstasjonen. Ta stolheisen opp igjen og kjør en ny tur!</p>
+<div class="toolbar"><span>Utstyr:</span><button id="ski" class="active">🎿 Ski</button><button id="board">🏂 Snowboard</button>
+<label>Skitype <select id="skiStyle"><option value="race">Race</option><option value="freestyle">Freestyle</option><option value="powder">Powder</option></select></label>
+<label>Hjelm <select id="helmet"><option value="#142d40">Mørk blå</option><option value="#e84b4b">Rød</option><option value="#f2c94c">Gul</option><option value="#7b61a8">Lilla</option><option value="#f4f7fa">Hvit</option></select></label>
+<label>Klær <select id="outfit"><option value="#f0a43b">Oransje</option><option value="#2878c8">Blå</option><option value="#d94b65">Rosa</option><option value="#3d9b70">Grønn</option><option value="#343b50">Svart</option></select></label>
+<button id="cam">Kamera: Bakfra (V)</button><button id="restart">Til toppen</button></div>
+<div id="coursePicker" class="toolbar" style="display:flex;background:#142d40;padding:12px;border-radius:12px">
+<strong>Velg neste løype:</strong><button id="jumpCourse">🏁 Hoppbane</button><button id="slalomCourse">🚩 Vanlig slalåm</button><button id="freeCourse" class="active">🌲 Fri kjøring</button>
+</div>
+<div class="stats"><div class="stat"><small>Level</small><strong id="level">1</strong></div><div class="stat"><small>Fart</small><strong id="speed">0 km/t</strong></div><div class="stat"><small>Poeng</small><strong id="score">0</strong></div><div class="stat"><small>Porter</small><strong id="gates">0 / 12</strong></div><div class="stat"><small>Strekning</small><strong id="progress">0%</strong></div><div class="stat"><small>Status</small><strong id="status">På toppen</strong></div></div>
+<canvas id="game" width="1000" height="562"></canvas>
+<div class="keys">
+<div class="key"><kbd>W</kbd> Få fart</div><div class="key"><kbd>A</kbd> Sving venstre</div><div class="key"><kbd>D</kbd> Sving høyre</div><div class="key"><kbd>S</kbd> Hockeybrems / brems</div><div class="key"><kbd>SPACE</kbd> Hopp på hoppkanten</div><div class="key"><kbd>E</kbd> Backflip i lufta</div><div class="key"><kbd>Q</kbd> Frontflip i lufta</div><div class="key"><kbd>A</kbd> Venstre 360 i lufta</div><div class="key"><kbd>D</kbd> Høyre 360 i lufta</div><div class="key"><kbd>← / →</kbd> Styr unna trær i fri kjøring</div><div class="key"><kbd>V</kbd> Kamera</div><div class="key"><kbd>E</kbd> Ta heisen opp ved bunnen</div>
+</div>
+<p class="note">I fri kjøring kjører du gjennom skogen og må styre unna trærne – treff gir fartstap og minuspoeng, mens nærpasseringer gir bonus. Level øker for hver 500 poeng. Kjør nedover mellom løypekantene. I slalåm får du 100 poeng for hver port du passerer mellom de to portstengene. Telleren viser godkjente porter, og du får beskjed hvis du bommer. På hoppbanen: kjør mot hoppkanten og trykk SPACE for et ordentlig svev. Hold S for hockeybrems med ski på tvers og snøsprut. Trykk A for venstre 360 eller D for høyre 360 mens du er i lufta. E gir backflip og Q gir frontflip. Ved dalstasjonen bruker du E for å ta heisen opp igjen. Etter heisturen kan du velge mellom hoppbane, slalåm og fri kjøring. Du kan også bytte ski, hjelm og jakke i utstyrsmenyen.</p>
+</main>
+<script>
+(()=>{
+const c=document.querySelector('#game'),g=c.getContext('2d'),$=id=>document.getElementById(id),W=1000,H=562;
+const keys={};let gear='Ski',first=false,state='top',x=0,speed=0,score=0,progress=0,air=0,trick=false,trickType='',turn=0,liftTime=0,toast=0,course='freeride',jumpHeight=0,jumpVy=0,skiStyle='race',helmetColor='#142d40',outfitColor='#f0a43b',nextGate=0;
+const courseLength=5200;
+let hitTrees=new Set(),lastTreeCheck=0,gateHits=0,toastText='';
+const treeObstacles=Array.from({length:26},(_,i)=>({
+  id:i, distance:240+i*188+(i%3)*31,
+  lane:([-0.62,-0.38,0.05,0.39,0.64][(i*7+2)%5]),
+  size:0.72+(i%4)*0.12
+}));
+function currentLevel(){return 1+Math.floor(score/500);}
+function updateLevelDisplay(){$('level').textContent=currentLevel();}
+function setGear(v){gear=v;$('ski').classList.toggle('active',v==='Ski');$('board').classList.toggle('active',v==='Snowboard')}
+$('ski').onclick=()=>setGear('Ski');$('board').onclick=()=>setGear('Snowboard');$('skiStyle').onchange=e=>skiStyle=e.target.value;$('helmet').onchange=e=>helmetColor=e.target.value;$('outfit').onchange=e=>outfitColor=e.target.value;
+$('jumpCourse').onclick=()=>chooseCourse('jump');$('slalomCourse').onclick=()=>chooseCourse('slalom');$('freeCourse').onclick=()=>chooseCourse('freeride');function chooseCourse(v){course=v;state='top';progress=0;x=0;speed=0;air=0;trick=false;nextGate=0;gateHits=0;hitTrees.clear();$('jumpCourse').classList.toggle('active',v==='jump');$('slalomCourse').classList.toggle('active',v==='slalom');$('freeCourse').classList.toggle('active',v==='freeride');$('coursePicker').style.display='none';}
+function reset(){state='top';x=0;speed=0;score=0;progress=0;air=0;trick=false;nextGate=0;gateHits=0;hitTrees.clear();trickType='';liftTime=0;toast=0;$('coursePicker').style.display='none'}
+$('restart').onclick=reset;
+function cam(){first=!first;$('cam').textContent='Kamera: '+(first?'First person (V)':'Bakfra (V)')}
+$('cam').onclick=cam;
+addEventListener('keydown',e=>{let k=e.key.toLowerCase();if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k))e.preventDefault();if(k==='v'&&!e.repeat)cam();if(k===' '&&!e.repeat&&state==='down'&&air<=0&&speed>7&&course==='jump'&&(760-(progress%760))<115&&(760-(progress%760))>0){air=1.15;jumpVy=205;jumpHeight=1;trick=false;toast=.5;}if((k==='a'||k==='d')&&!e.repeat&&air>0&&!trick){trick=true;trickType=k==='a'?'LEFT360':'RIGHT360';}if((k==='q'||k==='e')&&!e.repeat&&air>0&&!trick){trick=true;trickType=k==='e'?'BACKFLIP':'FRONTFLIP';score+=250;}if(k==='e'&&!e.repeat&&state==='bottom'){state='lift';liftTime=0;speed=0;}keys[k]=true});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function poly(p,col){g.fillStyle=col;g.beginPath();g.moveTo(...p[0]);for(let i=1;i<p.length;i++)g.lineTo(...p[i]);g.closePath();g.fill()}
+function mountain(cx,base,w,h,col){poly([[cx-w/2,base],[cx,base-h],[cx+w/2,base]],col);poly([[cx-w*.16,base-h*.68],[cx,base-h],[cx+w*.2,base-h*.62],[cx+w*.06,base-h*.69],[cx,base-h*.56]],'#fff')}
+function tree(x,y,s){
+ g.fillStyle='rgba(28,54,68,.18)';g.beginPath();g.ellipse(x+3,y+s*.34,s*.78,s*.2,0,0,Math.PI*2);g.fill();
+ g.fillStyle='#5a4939';g.fillRect(x-s*.09,y+s*.05,s*.18,s*.58);
+ for(let k=0;k<3;k++){
+  const top=y-s*(2-k*.57),w=s*(.52+k*.18),bottom=top+s*.95;
+  g.fillStyle=['#183f38','#205447','#28634e'][k];
+  g.beginPath();g.moveTo(x,top);g.lineTo(x-w,bottom);g.lineTo(x+w,bottom);g.closePath();g.fill();
+  g.fillStyle='rgba(242,250,255,.94)';
+  g.beginPath();g.moveTo(x,top);g.lineTo(x-w*.47,top+s*.57);g.lineTo(x-w*.16,top+s*.49);g.lineTo(x,bottom-s*.18);g.lineTo(x+w*.2,top+s*.5);g.lineTo(x+w*.47,top+s*.57);g.closePath();g.fill();
+ }
+}
+function background(){
+ let sky=g.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#6bbce7');sky.addColorStop(.53,'#c8ecf8');sky.addColorStop(1,'#effaff');g.fillStyle=sky;g.fillRect(0,0,W,H);
+ mountain(90,250,260,210,'#92b4c5');mountain(280,240,330,255,'#a9c5d2');mountain(520,240,330,260,'#88aebf');mountain(770,245,360,255,'#a4c1ce');mountain(970,250,250,190,'#9bb8c8');
+ // broad ski piste: horizon narrows, foreground fills screen
+ poly([[450,185],[550,185],[1000,562],[0,562]],'#fbfdff');
+ // groomed snow lanes and piste edge
+ poly([[480,185],[520,185],[740,562],[260,562]],'#f0f9fd');
+ g.strokeStyle='#a3d2e3';g.lineWidth=5;g.beginPath();g.moveTo(450,185);g.lineTo(0,562);g.moveTo(550,185);g.lineTo(1000,562);g.stroke();
+ // Subtle slope shading adds depth and a more groomed, realistic piste.
+ let shade=g.createLinearGradient(0,185,0,562);shade.addColorStop(0,'rgba(210,235,245,.08)');shade.addColorStop(1,'rgba(120,174,197,.16)');g.fillStyle=shade;g.fillRect(0,185,W,377);
+ // piste grooming lines
+ for(let i=-5;i<=5;i++){g.strokeStyle='rgba(166,203,219,.35)';g.lineWidth=1.4;g.beginPath();g.moveTo(500+i*8,190);g.lineTo(500+i*65,562);g.stroke()}
+ // trees along margins
+ for(let side of [-1,1])for(let i=0;i<14;i++){
+  let z=((i*91-progress*.55)%1200+1200)%1200,t=z/1200,y=195+t*t*370,half=55+t*500,px=500+side*(half*.68+18),s=7+t*27;tree(px,y,s);
+ }
+ // piste signs and distant lift towers
+ for(let i=0;i<4;i++){let y=220+i*65,xx=500+(i%2?1:-1)*(55+i*35);g.strokeStyle='#536e7e';g.lineWidth=3;g.beginPath();g.moveTo(xx,y-28);g.lineTo(xx,y+13);g.stroke();g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.moveTo(xx-8,y-20);g.lineTo(xx+8,y-20);g.stroke()}
+}
+function drawFreerideTrees(){
+ if(course!=='freeride'||state!=='down')return;
+ for(const treeData of treeObstacles){
+  const d=treeData.distance-progress;
+  if(d< -35||d>1150)continue;
+  const t=Math.max(0,Math.min(1,1-d/1150));
+  const y=190+t*t*370;
+  const half=55+t*500;
+  const px=500+treeData.lane*half*.72;
+  const size=(7+t*34)*treeData.size;
+  // Snow shadow makes the obstacle sit on the piste.
+  g.fillStyle='rgba(34,65,78,.18)';
+  g.beginPath();g.ellipse(px,y+size*.25,size*.9,size*.22,0,0,Math.PI*2);g.fill();
+  tree(px,y,size);
+ }
+}
+function drawSlalomGates(){
+ if(course!=='slalom'||state!=='down')return;
+ for(let i=0;i<12;i++){
+  const d=360+i*410-progress;
+  if(d< -25||d>1150)continue;
+  const t=Math.max(0,Math.min(1,1-d/1150));
+  const y=190+t*t*370,half=55+t*500;
+  const lane=i%2===0?-.43:.43;
+  const center=500+(lane-x*.12)*half*.72;
+  const spread=13+t*19,poleH=22+t*52;
+  const left=center-spread,right=center+spread;
+  const col=i%2===0?'#e53935':'#1676c5';
+  // Gate shadow and two padded poles, with a clear opening between them.
+  g.fillStyle='rgba(32,62,78,.18)';
+  g.beginPath();g.ellipse(center,y+2,spread+10,4+t*3,0,0,Math.PI*2);g.fill();
+  for(const px of [left,right]){
+   g.strokeStyle='#263e4d';g.lineWidth=3+t*2;
+   g.beginPath();g.moveTo(px,y);g.lineTo(px,y-poleH);g.stroke();
+   g.fillStyle=col;g.fillRect(px-3-t,y-poleH,6+t*2,poleH*.55);
+   g.fillStyle='#f7fbff';g.fillRect(px-3-t,y-poleH+poleH*.55,6+t*2,poleH*.45);
+   g.fillStyle='#eaf6fb';g.beginPath();g.ellipse(px,y,4+t*2,2+t,0,0,Math.PI*2);g.fill();
+  }
+  g.fillStyle=col;g.font='bold '+(10+t*4)+'px system-ui';g.textAlign='center';
+  g.fillText(i%2===0?'1':'2',center,y-poleH-7);
+ }
+}
+function drawRamp(){
+ if(course!=='jump'||state!=='down')return;
+ let d=760-(progress%760);if(d>360||d<0)return;
+ let t=1-d/360,y=205+t*t*350,half=70+t*410,px=500-x*half*.55,w=9+t*58,h=5+t*42;
+ // A shaped take-off ramp with a sloped approach, visible side walls and a raised lip.
+ poly([[px-w*1.65,y+5],[px+w*1.65,y+5],[px+w,y-h],[px-w,y-h]],'#83cce4');
+ poly([[px-w*1.65,y+5],[px-w,y-h],[px-w,y-h-8],[px-w*1.65,y-3]],'#4e9dbb');
+ poly([[px+w*1.65,y+5],[px+w,y-h],[px+w,y-h-8],[px+w*1.65,y-3]],'#3986a7');
+ poly([[px-w,y-h],[px+w,y-h],[px+w*.85,y-h-9],[px-w*.85,y-h-9]],'#ffffff');
+ g.strokeStyle='#dff8ff';g.lineWidth=3;g.beginPath();g.moveTo(px-w*1.65,y+5);g.lineTo(px-w,y-h-8);g.moveTo(px+w*1.65,y+5);g.lineTo(px+w,y-h-8);g.stroke();
+ g.fillStyle='#16445d';g.textAlign='center';g.font='bold 15px system-ui';g.fillText('HOPP',px,y-h-20);
+}
+function drawSkier(){
+ if(first){
+  if(gear==='Ski'){g.lineCap='round';g.strokeStyle='#1b3448';g.lineWidth=14;g.beginPath();g.moveTo(410,520);g.lineTo(455,462);g.moveTo(590,520);g.lineTo(545,462);g.stroke();g.strokeStyle='#e8faff';g.lineWidth=3;g.stroke()}
+  else{g.fillStyle='#19374c';g.beginPath();g.roundRect(390,470,220,34,17);g.fill();g.strokeStyle='#a8eaff';g.lineWidth=3;g.stroke()}
+  g.strokeStyle='#253f52';g.lineWidth=12;g.beginPath();g.moveTo(410,385);g.lineTo(350,430);g.moveTo(590,385);g.lineTo(650,430);g.stroke();
+ }else{
+  let bob=air>0?Math.max(0,jumpHeight)*.72:0,px=500+x*205,py=440-bob;
+  g.fillStyle='rgba(30,55,70,.22)';g.beginPath();g.ellipse(px,492,48,11,0,0,Math.PI*2);g.fill();
+  if(air<=0){g.strokeStyle='rgba(125,166,185,.45)';g.lineWidth=2;g.beginPath();g.moveTo(px-18,490);g.lineTo(px-22,535);g.moveTo(px+18,490);g.lineTo(px+22,535);g.stroke();}
+  g.save();g.translate(px,py);let flipAngle=trick&&air>0?((1.15-air)/1.15)*Math.PI*2*(trickType==='LEFT360'?-1:trickType==='RIGHT360'?1:trickType==='BACKFLIP'?-1:1):0;g.rotate(turn*.08+flipAngle);
+  // Correct orientation: skier faces away from the camera, downhill toward the horizon.
+  // Skis extend forward/up-screen from the boots.
+  if(gear==='Ski'){g.lineCap='round';g.strokeStyle=skiStyle==='powder'?'#27a7b8':skiStyle==='freestyle'?'#c18aee':'#172f43';g.lineWidth=skiStyle==='powder'?11:8;g.beginPath();
+   if(keys.s&&state==='down'&&air<=0){g.moveTo(-13,25);g.lineTo(-39,-28);g.moveTo(13,25);g.lineTo(39,-28)}
+   else{g.moveTo(-13,25);g.lineTo(-22,-27);g.moveTo(13,25);g.lineTo(22,-27)}
+   g.stroke();g.strokeStyle='#dff8ff';g.lineWidth=2;g.stroke()}
+  else{g.fillStyle='#18384e';g.beginPath();g.roundRect(-34,-13,68,49,13);g.fill();g.strokeStyle='#a7eaff';g.lineWidth=3;g.stroke()}
+  // legs, jacket and arms; back of helmet visible
+  g.strokeStyle='#233b4e';g.lineWidth=9;g.beginPath();g.moveTo(-10,10);g.lineTo(-13,27);g.moveTo(10,10);g.lineTo(13,27);g.stroke();
+  g.strokeStyle=outfitColor;g.lineWidth=20;g.beginPath();g.moveTo(0,keys.s&&state==='down'&&air<=0?-16:-22);g.lineTo(0,keys.s&&state==='down'&&air<=0?12:8);g.stroke();
+  g.strokeStyle='#eaf7ff';g.lineWidth=8;g.beginPath();g.moveTo(-5,-16);g.lineTo(-30,2);g.moveTo(5,-16);g.lineTo(30,2);g.stroke();
+  g.fillStyle=helmetColor;g.beginPath();g.arc(0,-37,13,0,Math.PI*2);g.fill();g.fillStyle='rgba(255,255,255,.35)';g.fillRect(-8,-44,12,3);g.fillStyle='#dcecf5';g.fillRect(-5,-27,10,3);
+  g.restore();
+  // Snow spray and low crouched stance during a hockey stop.
+  if(keys.s&&state==='down'&&air<=0){
+   g.fillStyle='rgba(235,250,255,.78)';
+   for(let i=0;i<13;i++){let sx=px+(i-6)*9,sy=493+(i%4)*5;g.beginPath();g.ellipse(sx,sy,3+(i%3),2+(i%2),-.35,0,Math.PI*2);g.fill()}
+   g.fillStyle='rgba(12,43,61,.85)';g.font='bold 14px system-ui';g.textAlign='center';g.fillText('HOCKEYBREMS',px,390);
+  }
+  if(air>0&&trick){g.fillStyle='rgba(8,30,45,.78)';g.fillRect(385,py-100,230,38);g.fillStyle='#fff';g.font='bold 21px system-ui';g.textAlign='center';g.fillText(trickType+'  +250',500,py-74)}
+ }
+}
+function drawLift(){
+ // cable and chairs on right side of mountain
+ g.strokeStyle='#465d6b';g.lineWidth=4;g.beginPath();g.moveTo(610,175);g.lineTo(940,510);g.stroke();
+ for(let i=0;i<5;i++){let xx=650+i*65,yy=215+i*65;g.strokeStyle='#425b69';g.lineWidth=3;g.beginPath();g.moveTo(xx,yy-18);g.lineTo(xx,yy+7);g.stroke();g.beginPath();g.moveTo(xx-17,yy+7);g.lineTo(xx+17,yy+7);g.stroke();g.fillStyle='#23617a';g.fillRect(xx-15,yy+7,30,5)}
+}
+function bottomScene(){
+ // valley terminal / lift station
+ g.fillStyle='#d8edf5';g.fillRect(0,0,W,H);
+ g.fillStyle='#a4c5d4';g.beginPath();g.moveTo(0,180);g.lineTo(140,45);g.lineTo(270,180);g.lineTo(440,30);g.lineTo(610,180);g.lineTo(790,50);g.lineTo(1000,190);g.lineTo(1000,562);g.lineTo(0,562);g.fill();
+ g.fillStyle='#fff';g.fillRect(0,210,W,352);
+ // lodge
+ g.fillStyle='#7a5942';g.fillRect(80,260,210,140);poly([[55,270],[185,175],[315,270]],'#344f60');g.fillStyle='#f6d98c';g.fillRect(110,295,55,55);g.fillRect(205,295,55,55);g.fillStyle='#e9f5fa';g.font='bold 18px system-ui';g.fillText('DALSTASJON',95,425);
+ // lift base and chairs
+ g.strokeStyle='#3d5969';g.lineWidth=6;g.beginPath();g.moveTo(420,260);g.lineTo(850,80);g.stroke();
+ for(let i=0;i<4;i++){let xx=470+i*105,yy=240-i*44;g.strokeStyle='#354f5e';g.lineWidth=4;g.beginPath();g.moveTo(xx,yy-30);g.lineTo(xx,yy+10);g.stroke();g.beginPath();g.moveTo(xx-25,yy+10);g.lineTo(xx+25,yy+10);g.stroke();g.fillStyle='#1681a7';g.fillRect(xx-23,yy+10,46,8)}
+ g.fillStyle='#1c465d';g.fillRect(690,345,230,95);g.fillStyle='#fff';g.font='bold 23px system-ui';g.textAlign='center';g.fillText('HEIS OPP',805,383);g.font='16px system-ui';g.fillText('Trykk E for å ta heisen',805,412);
+}
+function overlay(){
+ if(state==='choose'){g.fillStyle='rgba(10,34,50,.78)';g.fillRect(220,185,560,150);g.fillStyle='white';g.textAlign='center';g.font='bold 29px system-ui';g.fillText('VELG NESTE LØYPE',500,235);g.font='18px system-ui';g.fillText('Velg hoppbane eller vanlig slalåm øverst på skjermen',500,280)}
+ if(state==='top'){g.fillStyle='rgba(10,34,50,.72)';g.fillRect(285,200,430,110);g.fillStyle='white';g.textAlign='center';g.font='bold 28px system-ui';g.fillText('TOPPEN AV FJELLET',500,244);g.font='17px system-ui';g.fillText('Trykk W for å sette utfor!',500,280)}
+ if(state==='bottom'){g.fillStyle='rgba(8,31,47,.82)';g.fillRect(230,175,540,170);g.fillStyle='white';g.textAlign='center';g.font='bold 30px system-ui';g.fillText('DU ER NEDE I DALEN!',500,225);g.font='19px system-ui';g.fillText('Trykk E for å ta stolheisen opp igjen',500,270);g.font='16px system-ui';g.fillText('Poeng: '+score,500,305)}
+ if(state==='lift'){g.fillStyle='rgba(7,29,45,.78)';g.fillRect(300,205,400,115);g.fillStyle='white';g.textAlign='center';g.font='bold 28px system-ui';g.fillText('🚠 PÅ VEI OPP MED HEISEN',500,250);g.font='17px system-ui';g.fillText('Nyt utsikten …',500,283)}
+ if(toast>0){g.fillStyle='rgba(8,30,45,.78)';g.fillRect(345,72,310,44);g.fillStyle='#fff';g.font='bold 20px system-ui';g.textAlign='center';g.fillText(toastText||'HOPP!',500,101)}
+}
+function update(dt){
+ // Start turen når spilleren trykker W fra toppen.
+ if(state==='top'&&(keys.w||keys.arrowup)){
+  state='down';
+  speed=12;
+ }
+ if(state==='down'){
+  if(keys.w||keys.arrowup)speed+=34*dt;else speed-=5*dt;
+  if(keys.s||keys.arrowdown)speed-=gear==='Ski'?92*dt:68*dt;
+  speed=Math.max(0,Math.min(105,speed));
+  const oldX=x;
+  let direction=(keys.arrowleft|| (air<=0&&keys.a)?-1:0)+(keys.arrowright||(air<=0&&keys.d)?1:0);x+=direction*dt*(.42+speed/60);x=Math.max(-.83,Math.min(.83,x));turn+=(direction-turn)*Math.min(1,dt*8);
+  const oldProgress=progress;
+  progress+=speed*dt*2.5;
+  if(course==='freeride'){
+   for(const obstacle of treeObstacles){
+    if(!hitTrees.has(obstacle.id)&&oldProgress<obstacle.distance&&progress>=obstacle.distance){
+     hitTrees.add(obstacle.id);
+     if(Math.abs(x-obstacle.lane)<0.19){
+      speed*=0.38;
+      score=Math.max(0,score-50);
+      toast=.8;
+     }else if(Math.abs(x-obstacle.lane)<0.31){
+      score+=15;
+      toast=.35;
+     }
+    }
+   }
+  }
+  if(course==='slalom'){
+   while(nextGate<12&&oldProgress<=360+nextGate*410&&progress>=360+nextGate*410){
+    const gateTarget=nextGate%2===0?-.43:.43;
+    const gateProgress=360+nextGate*410;
+    const fraction=progress===oldProgress?1:(gateProgress-oldProgress)/(progress-oldProgress);
+    const xAtGate=oldX+(x-oldX)*Math.max(0,Math.min(1,fraction));
+    if(Math.abs(xAtGate-gateTarget)<.31){
+     score+=100;gateHits++;toast=.9;toastText='PORT GODKJENT  +100';
+    }else{
+     toast=.75;toastText='BOMMET PÅ PORTEN';
+    }
+    nextGate++;
+   }
+  }
+  if(air>0){
+   air-=dt;jumpVy-=390*dt;jumpHeight+=jumpVy*dt;
+   if(jumpHeight<=0&&jumpVy<0){jumpHeight=0;air=0;jumpVy=0;if(!trick)score+=40;else score+=150;trick=false;trickType='';}
+  }
+  if(progress>0&&Math.floor(progress/760)>Math.floor((progress-speed*dt*2.5)/760))toast=.35;
+  if(progress>=courseLength){progress=courseLength;state='bottom';speed=0}
+ }else if(state==='lift'){
+  liftTime+=dt;speed=0;if(liftTime>4.2){state='choose';progress=0;x=0;air=0;trick=false;toast=0;$('coursePicker').style.display='flex'}
+ }else{speed=Math.max(0,speed-30*dt)}
+ toast=Math.max(0,toast-dt);
+ $('speed').textContent=Math.round(speed)+' km/t';$('score').textContent=score;$('gates').textContent=gateHits+' / 12';updateLevelDisplay();$('progress').textContent=Math.round(progress/courseLength*100)+'%';$('status').textContent=state==='down'?'Nedover':state==='bottom'?'Ved heisen':state==='lift'?'I heisen':state==='choose'?'Velg løype':'På toppen';
+}
+function render(){if(state==='bottom')bottomScene();else{background();drawRamp();drawFreerideTrees();drawSlalomGates();drawLift();drawSkier()}overlay()}
+let last=0;function loop(t){let dt=Math.min(.04,(t-last)/1000||0);last=t;update(dt);render();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+})();
+</script></body></html>
